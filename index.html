@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#08111c">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://rahulgokhale.in; base-uri 'none'; form-action 'none'">
+  <title>IPO Allotments — Mainboard IPO tracker</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace">Skip to IPO details</a>
+  <header class="site-header">
+    <div class="shell header-content">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M5 18V10M10 18V6M15 18v-5M20 18V9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+        </span>
+        <span class="brand-text">IPO <em>Allotments</em></span>
+      </a>
+      <span class="privacy-pill"><span class="pulse-dot" aria-hidden="true"></span> PAN profiles saved locally</span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="hero" aria-labelledby="title">
+      <div class="hero-copy">
+        <p class="eyebrow">NSE &amp; BSE mainboard · registrar live checks</p>
+        <h1 id="title">Find your IPO.<br><span class="accent">See your allotment.</span></h1>
+        <p class="lede">Browse every recent and upcoming mainboard IPO, read the essentials at a glance, and check your PANs directly with the registrar wherever live checks are supported.</p>
+      </div>
+      <dl class="hero-stats" aria-label="Tracker summary">
+        <div class="hero-stat"><dt>IPOs tracked</dt><dd id="stat-total">—</dd></div>
+        <div class="hero-stat"><dt>Live-checkable</dt><dd id="stat-live">—</dd></div>
+        <div class="hero-stat"><dt>Saved PANs</dt><dd id="stat-profiles">0</dd></div>
+      </dl>
+    </section>
+
+    <div class="workspace" id="workspace">
+      <aside class="panel explorer" aria-labelledby="explorer-title">
+        <div class="explorer-top">
+          <div class="explorer-heading">
+            <p class="eyebrow">IPO explorer</p>
+            <h2 id="explorer-title">Browse all IPOs</h2>
+          </div>
+          <span class="count-badge" id="issue-count" aria-live="polite">—</span>
+        </div>
+        <div class="search-wrap">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="issue-search" class="search-input" type="search" placeholder="Search company, symbol, sector…" aria-label="Search IPOs" autocomplete="off" spellcheck="false">
+          <button id="clear-search" class="search-clear" type="button" hidden aria-label="Clear search">×</button>
+        </div>
+        <div class="filter-row" role="group" aria-label="Filter IPOs">
+          <button class="filter-chip is-active" type="button" data-filter="all" aria-pressed="true">All</button>
+          <button class="filter-chip" type="button" data-filter="checkable" aria-pressed="false">Live check</button>
+          <button class="filter-chip" type="button" data-filter="open" aria-pressed="false">Open</button>
+          <button class="filter-chip" type="button" data-filter="closed" aria-pressed="false">Closed</button>
+        </div>
+        <div class="issue-list" id="issue-list"></div>
+        <div class="explorer-foot">
+          <button class="secondary explorer-add" id="add-issue" type="button">+ Add IPO manually</button>
+        </div>
+      </aside>
+
+      <div class="content-stack">
+        <section class="panel results" aria-labelledby="results-title">
+          <div class="panel-heading results-heading">
+            <div>
+              <p class="eyebrow">Selected issue</p>
+              <h2 id="results-title">Issue details &amp; allotment</h2>
+            </div>
+            <div class="status-row">
+              <span id="calendar-status" role="status">Loading IPO calendar…</span>
+              <button class="quiet small" id="retry-calendar" type="button" hidden>Retry</button>
+              <span id="registrar-status" role="status">Loading registrar lists…</span>
+              <button class="quiet small" id="refresh-registrars" type="button">Refresh allotments</button>
+            </div>
+          </div>
+          <div id="results-body"></div>
+        </section>
+
+        <section class="panel profiles" aria-labelledby="profiles-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Local vault</p>
+              <h2 id="profiles-title">PAN profiles</h2>
+              <p>Saved only in this browser. A PAN is sent to the registrar only when you run a check.</p>
+            </div>
+            <button id="add-profile" class="secondary" type="button">+ Add PAN</button>
+          </div>
+          <ul id="profile-list" class="profile-list"></ul>
+          <p class="panel-note hint">Live checks are available for MUFG Intime, KFin Technologies and Bigshare Services. For other registrars, open their portal and record what it shows.</p>
+        </section>
+      </div>
+    </div>
+
+    <section class="explain" aria-labelledby="explain-title">
+      <h2 id="explain-title">What the results mean</h2>
+      <dl class="legend">
+        <div><dt><span class="status allotted">45 shares allotted</span></dt><dd>Your application was successful for this many shares. Shares are credited to your demat account before listing.</dd></div>
+        <div><dt><span class="status notAllotted">Not allotted</span></dt><dd>The registrar found your application, but no shares were allotted — usually because the retail portion was oversubscribed and allotment was decided by lottery.</dd></div>
+        <div><dt><span class="status noRecord">No application found</span></dt><dd>The registrar has no bid matching that PAN for this IPO. Double-check the IPO, the PAN and, where asked, the application number.</dd></div>
+        <div><dt><span class="status warn">Verification needed</span></dt><dd>The registrar wants a captcha or OTP. Open the registrar portal, finish the check there, then record the result.</dd></div>
+        <div><dt><span class="status unavailable">Check unavailable</span></dt><dd>The registrar's site did not respond or showed an unexpected page. Try again after a few minutes.</dd></div>
+        <div><dt><span class="status pending">Unchecked / pending</span></dt><dd>No live result yet, or the application is waiting for the registrar to publish allotment status.</dd></div>
+      </dl>
+      <p class="hint">Registrars usually publish allotment status on the allotment date, after the basis of allotment is finalised. A status can appear later in the day than expected.</p>
+    </section>
+
+    <section class="guide" aria-labelledby="guide-title">
+      <h2 id="guide-title">Sources and privacy</h2>
+      <p>IPO dates, price bands, lot sizes and documents come from <a href="https://rahulgokhale.in/pm/ipos/" target="_blank" rel="noopener noreferrer">rahulgokhale.in's IPO tracker</a> (facts from NSE, BSE and SEBI; updated daily). Dates marked <em>expected</em> are estimated from the closing date and exchange holidays; the original exchange or SEBI document prevails. Always confirm details in the RHP.</p>
+      <p>Live results come directly from the registrar's public allotment portal (MUFG Intime, KFin Technologies or Bigshare Services). Captchas and OTPs are never bypassed — when a registrar asks for one, the app asks you to finish on their site. PAN profiles and recorded results are stored only in this browser's local storage. PANs are sent only when you press <em>Check</em>, through this app's lookup function, to that IPO's registrar. This tool is not investment advice.</p>
+    </section>
+    <p id="notice" class="notice" role="status"></p>
+  </main>
+
+  <dialog id="profile-dialog">
+    <form id="profile-form">
+      <h2>Add a PAN profile</h2>
+      <label>Profile name <input name="label" required maxlength="32" placeholder="e.g. My account" autocomplete="off"></label>
+      <label>PAN <input name="pan" required maxlength="10" pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]" placeholder="ABCDE1234F" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="pan-help"></label>
+      <p class="hint" id="pan-help">Save only PANs you have permission to check. The PAN stays in this browser.</p>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button class="secondary" type="button" data-close>Cancel</button><button class="primary" type="submit">Save PAN</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="issue-dialog">
+    <form id="issue-form">
+      <h2>Add an IPO manually</h2>
+      <p class="hint">Use this when an IPO isn't in the calendar above. You'll open the registrar's portal and record results yourself.</p>
+      <label>Company name <input name="name" required maxlength="100" placeholder="Company name from the prospectus" autocomplete="off"></label>
+      <label>Registrar <select name="registrar" id="registrar-select" required></select></label>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button class="secondary" type="button" data-close>Cancel</button><button class="primary" type="submit">Save IPO</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="result-dialog">
+    <form id="result-form">
+      <h2>Record allotment result</h2>
+      <p id="result-context" class="hint"></p>
+      <label>Allotment status
+        <select name="status">
+          <option value="pending">Pending</option>
+          <option value="allotted">Allotted</option>
+          <option value="notAllotted">Not allotted</option>
+          <option value="noRecord">No application found</option>
+        </select>
+      </label>
+      <label id="shares-field" hidden>Shares allotted <input name="shares" type="number" min="1" max="999999999" step="1" inputmode="numeric" placeholder="e.g. 45"></label>
+      <p class="hint">Copy the result shown on the registrar's portal so it is saved with this PAN profile.</p>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button class="secondary" type="button" data-close>Cancel</button><button class="primary" type="submit">Save result</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="remove-dialog">
+    <form id="remove-form">
+      <h2 id="remove-title"></h2>
+      <p class="hint" id="remove-description"></p>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button class="secondary" type="button" data-close autofocus>Cancel</button><button class="danger" type="submit">Remove</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="copy-dialog">
+    <form>
+      <h2>Copy PAN</h2>
+      <label>PAN <input readonly autocomplete="off" spellcheck="false"></label>
+      <div class="dialog-actions"><button class="secondary" type="button" data-close>Close</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
