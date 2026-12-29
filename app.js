@@ -18,7 +18,8 @@ const calendarUrl = "https://rahulgokhale.in/api/v1/ipos/latest.json";
 const calendarInterval = 6 * 60 * 60 * 1000;
 const registrarInterval = 5 * 60 * 1000;
 const panFormat = /^[A-Z]{5}\d{4}[A-Z]$/;
-const manualStatuses = new Set(["pending", "allotted", "notAllotted", "noRecord"]);
+const confirmedStatuses = new Set(["allotted", "not_allotted"]);
+const savedStatuses = new Set([...confirmedStatuses, "pending", "notAllotted", "noRecord"]);
 const closedPhaseTones = new Set(["awaiting", "due", "listed"]);
 
 const issueSearch = document.querySelector("#issue-search");
@@ -26,17 +27,13 @@ const clearSearch = document.querySelector("#clear-search");
 const issueList = document.querySelector("#issue-list");
 const issueCount = document.querySelector("#issue-count");
 const filterButtons = [...document.querySelectorAll(".filter-chip")];
-const statTotal = document.querySelector("#stat-total");
-const statLive = document.querySelector("#stat-live");
-const statProfiles = document.querySelector("#stat-profiles");
+const manageProfiles = document.querySelector("#manage-profiles");
 const profiles = document.querySelector("#profile-list");
 const results = document.querySelector("#results-body");
 const notice = document.querySelector("#notice");
 const profileForm = document.querySelector("#profile-form");
 const issueForm = document.querySelector("#issue-form");
-const resultForm = document.querySelector("#result-form");
 const removeForm = document.querySelector("#remove-form");
-const sharesField = document.querySelector("#shares-field");
 const calendarStatus = document.querySelector("#calendar-status");
 const retryCalendar = document.querySelector("#retry-calendar");
 const registrarStatus = document.querySelector("#registrar-status");
@@ -55,13 +52,13 @@ let nextLookupAttempt = 0;
 let lastLookupSnapshot;
 let lookupLoading = false;
 let calendarLoading = false;
+let calendarFailed = false;
 let nextCalendarRefresh = 0;
 let issueQuery = "";
 let issueFilter = "all";
 let runningIssue;
 let nextPanCheckAt = 0;
 let noticeTimer;
-let resultTarget;
 let removeTarget;
 
 function blankState() {
@@ -73,7 +70,7 @@ function isRecord(value) {
 }
 
 function sanitizeResult(value) {
-  if (!isRecord(value) || typeof value.status !== "string" || !manualStatuses.has(value.status)) return null;
+  if (!isRecord(value) || !savedStatuses.has(value.status)) return null;
   const result = { status: value.status };
   if (value.status === "allotted") {
     const shares = Number(value.shares);
@@ -374,6 +371,7 @@ async function loadCalendar(force = false) {
     if (!response.ok) throw new Error("IPO feed unavailable");
     const payload = await response.json();
     calendar = parseCalendar(payload);
+    calendarFailed = false;
     calendarStatus.textContent = calendarStatusText(payload.meta?.updated_at);
     const fetchedAt = Date.now();
     nextCalendarRefresh = fetchedAt + calendarInterval;
@@ -384,11 +382,13 @@ async function loadCalendar(force = false) {
       // A successful fetch is still usable when caching is unavailable.
     }
   } catch {
+    calendarFailed = true;
     nextCalendarRefresh = Date.now() + 30 * 60 * 1000;
     calendarStatus.textContent = cached?.payload
       ? "Live calendar unavailable. Showing the last saved calendar."
       : "Couldn’t load the IPO calendar.";
     retryCalendar.hidden = false;
+    if (!calendar.length) renderResults();
   } finally {
     calendarLoading = false;
   }
@@ -418,17 +418,6 @@ function resolveLookup(issue) {
     detectedKey: detected?.registrar ?? "",
     canCheck: Boolean(lookupService === "ready" && match && definition?.automated),
   };
-}
-
-function registrarSummary(lookup) {
-  if (lookupService === "loading") return "Matching this IPO against registrar lists…";
-  if (lookupService === "local_file") return "Live checks need the local server. Start the app with npm start, or record results manually.";
-  if (lookupService === "unavailable") return "Registrar IPO lists couldn’t be loaded, so live checks are off for now. You can still record results manually.";
-  if (!lookup.definition) return "Registrar not detected for this IPO yet. Choose one above if you know it, or record results manually.";
-  if (lookup.canCheck) return `Live check available with ${lookup.definition.name}.`;
-  if (registrarUnavailable.has(lookup.registrarKey)) return `${lookup.definition.name}’s IPO list could not be checked.`;
-  if (lookup.definition.automated) return `${lookup.definition.name} hasn’t listed this IPO for online checks yet. Open their portal to check manually.`;
-  return `${lookup.definition.name} doesn’t offer automatic checks here. Open their portal to check manually.`;
 }
 
 async function loadLookupService(force = false) {
@@ -498,10 +487,6 @@ async function loadLookupService(force = false) {
 function issueRecordedResults(issue) {
   if (issue.id.startsWith("calendar:")) return state.calendarResults[issue.id] ?? {};
   return issue.results ?? {};
-}
-
-function findIssue(id) {
-  return calendar.find((issue) => issue.id === id) ?? state.issues.find((issue) => issue.id === id) ?? null;
 }
 
 function openRemove(kind, item) {
@@ -590,23 +575,6 @@ function buildDatesNode(issue) {
   return dates;
 }
 
-function updateSharesField() {
-  const allotted = resultForm.elements.status.value === "allotted";
-  sharesField.hidden = !allotted;
-  resultForm.elements.shares.required = allotted;
-  resultForm.elements.shares.disabled = !allotted;
-}
-
-function openResult(issue, profile) {
-  resultTarget = { issueId: issue.id, profileId: profile.id };
-  const prior = issueRecordedResults(issue)[profile.id];
-  document.querySelector("#result-context").textContent = `${issue.name} · ${profile.label}`;
-  openForm(resultForm);
-  resultForm.elements.status.value = prior?.status ?? "pending";
-  resultForm.elements.shares.value = prior?.shares ?? "";
-  updateSharesField();
-}
-
 function buildRegistrarSelect(issue, lookup) {
   const select = document.createElement("select");
   select.id = "registrar-override";
@@ -623,7 +591,10 @@ function buildRegistrarSelect(issue, lookup) {
     const choices = { ...state.registrarChoices };
     if (select.value === "auto") delete choices[issue.id];
     else choices[issue.id] = select.value;
-    if (save({ ...state, registrarChoices: choices })) renderResults();
+    if (save({ ...state, registrarChoices: choices })) {
+      renderResults();
+      document.querySelector("#registrar-override")?.focus();
+    }
   });
   return select;
 }
@@ -683,37 +654,39 @@ function buildLookupPanel(issue, lookup) {
   let update = () => {};
 
   if (lookupService === "unavailable") {
-    message.textContent = "Registrar IPO lists couldn’t be loaded, so live checks are off. You can still record results manually.";
-    actions.append(button("Retry registrar lists", "secondary", () => void loadLookupService(true)));
+    message.textContent = "Live checks are temporarily unavailable.";
+    actions.append(button("Retry", "secondary", () => void loadLookupService(true)));
   } else if (lookupService === "local_file") {
-    message.textContent = "Live checks need the local server. Open the tracker at http://127.0.0.1:4173 (npm start), or record results manually.";
+    message.textContent = "Start the local server to use live checks.";
   } else if (lookupService === "loading") {
-    message.textContent = "Loading registrar IPO lists…";
+    message.textContent = "Checking registrar availability…";
   } else if (lookup.canCheck) {
     const definition = lookup.definition;
-    const check = button(`Check with ${definition.name}`, "primary", () => void checkAllotment(issue, lookup));
+    const check = button("Check allotment", "primary", () => void checkAllotment(issue, lookup));
     update = () => {
       const count = state.profiles.filter((profile) => selectedProfiles.has(profile.id)).length;
       check.disabled = !count || Boolean(runningIssue);
-      if (runningIssue === issue.id) message.textContent = `Checking selected PANs with ${definition.name}…`;
+      if (runningIssue === issue.id) message.textContent = `Checking with ${definition.name}…`;
       else if (runningIssue) message.textContent = "Another check is running. Wait for it to finish.";
-      else if (count) message.textContent = `${count} ${count === 1 ? "PAN" : "PANs"} selected. Only these PANs are sent to ${definition.name} when you press Check.`;
-      else if (!state.profiles.length) message.textContent = `Add a PAN profile to run a live check with ${definition.name}.`;
-      else message.textContent = "Select at least one PAN above to run a live check.";
+      else if (count) message.textContent = `${count} ${count === 1 ? "PAN" : "PANs"} selected`;
+      else message.textContent = "Select at least one PAN.";
     };
     update();
     actions.append(check);
-    if (definition.portal) actions.append(externalLink(`Open ${definition.name} ↗`, definition.portal, "link-button"));
+    if (definition.portal && [...(liveResults.get(issue.id)?.values() ?? [])].some(({ status }) =>
+      ["verification_required", "busy", "unavailable"].includes(status))) {
+      actions.append(externalLink("Registrar site ↗", definition.portal, "link-button"));
+    }
   } else if (lookup.definition) {
     const definition = lookup.definition;
     message.textContent = registrarUnavailable.has(lookup.registrarKey)
-      ? `${definition.name}’s IPO list is temporarily unavailable. You can check on its portal.`
+      ? `${definition.name}’s IPO list is temporarily unavailable.`
       : definition.automated
-      ? `${definition.name} hasn’t listed this IPO for online checks yet. Open their portal to check, then record the result.`
-      : `Automatic checks aren’t available for ${definition.name}. Open their portal to check, then record the result.`;
-    if (definition.portal) actions.append(externalLink(`Open ${definition.name} portal ↗`, definition.portal, "link-button"));
+      ? "Allotment isn’t available to check yet."
+      : "Check this IPO on the registrar’s site.";
+    if (definition.portal) actions.append(externalLink("Registrar site ↗", definition.portal, "link-button"));
   } else {
-    message.textContent = "Registrar not detected yet. Choose the registrar above for a portal link, or record results manually.";
+    message.textContent = "Allotment isn’t available here yet. If you know the registrar, choose it under IPO details.";
   }
   return { panel, update };
 }
@@ -756,7 +729,28 @@ async function checkAllotment(issue, lookup) {
       if (!response.ok || !Array.isArray(payload?.results) || payload.results.length !== batch.length) {
         throw new Error(payload?.error || "The allotment check was unavailable.");
       }
-      batch.forEach((profile, index) => outcomes.set(profile.id, payload.results[index]));
+      const saved = {};
+      batch.forEach((profile, index) => {
+        const result = payload.results[index];
+        if (confirmedStatuses.has(result?.status)) {
+          const confirmed = sanitizeResult(result);
+          outcomes.set(profile.id, confirmed ?? { status: "unavailable" });
+          if (confirmed && state.profiles.some(({ id, pan }) => id === profile.id && pan === profile.pan)) {
+            saved[profile.id] = confirmed;
+          }
+        } else {
+          outcomes.set(profile.id, result);
+        }
+      });
+      if (Object.keys(saved).length) {
+        save({
+          ...state,
+          calendarResults: {
+            ...state.calendarResults,
+            [issue.id]: { ...issueRecordedResults(issue), ...saved },
+          },
+        });
+      }
       renderResults();
     }
   } catch (error) {
@@ -774,10 +768,9 @@ async function checkAllotment(issue, lookup) {
 }
 
 function renderProfiles() {
+  manageProfiles.hidden = state.profiles.length === 0;
   if (state.profiles.length === 0) {
-    const item = element("li", "profile-empty-item");
-    item.append(emptyState("", "Saved PANs will appear here.", button("+ Add PAN", "secondary", openProfile)));
-    profiles.replaceChildren(item);
+    profiles.replaceChildren();
     return;
   }
   profiles.replaceChildren(...state.profiles.map((profile) => {
@@ -830,7 +823,9 @@ function buildIssueCollections() {
     manual: true,
   }));
   const all = [...active, ...closed, ...manual];
-  const selected = all.find((entry) => entry.issue.id === state.selectedIssue) ?? all[0] ?? null;
+  const selected = all.find((entry) => entry.issue.id === state.selectedIssue)
+    ?? closed.find((entry) => issueRegistrarInfo(entry.issue).canCheck)
+    ?? all[0] ?? null;
   return { active, closed, manual, all, selected };
 }
 
@@ -856,33 +851,18 @@ function renderIssueOption(entry, selectedId) {
     option.classList.add("is-selected");
     option.setAttribute("aria-current", "true");
   }
-  const rail = element("span", "option-rail");
-  rail.classList.add(manual ? "manual" : phase.tone);
   const body = element("span", "option-body");
   body.append(element("span", "option-name", issue.name));
   const meta = element("span", "option-meta");
   if (manual) {
     meta.append(element("span", "", "Added manually"));
   } else {
-    meta.append(element("span", "", phase.label), element("span", "option-dot", "·"), element("span", "", `Close ${shortDate(issue.dates.close)}`));
+    const context = info.canCheck ? info.name : phase.label;
+    meta.append(element("span", "", [issue.symbol, context].filter(Boolean).join(" · ")));
   }
   body.append(meta);
-  const sub = element("span", "option-sub");
-  const dot = element("span", "mini-dot");
-  if (info.canCheck) dot.classList.add("live");
-  else if (info.portal) dot.classList.add("portal");
-  let registrarText = info.name;
-  if (!registrarText) {
-    if (lookupService === "loading") registrarText = "Matching registrar…";
-    else if (lookupService === "unavailable") registrarText = "Registrar lists unavailable";
-    else registrarText = "Registrar not detected";
-  }
-  sub.append(dot, element("span", "", registrarText));
-  body.append(sub);
-  option.append(rail, body);
-  if (info.canCheck) option.append(element("span", "option-tag live", "Live"));
-  else if (manual) option.append(element("span", "option-tag manual", "Manual"));
-  else if (info.portal) option.append(element("span", "option-tag portal", "Portal"));
+  option.append(body, element("span", "option-chevron", "›"));
+  option.lastElementChild.setAttribute("aria-hidden", "true");
   option.addEventListener("click", (event) => selectIssue(issue.id, event.detail === 0));
   return option;
 }
@@ -951,10 +931,6 @@ function renderIssueList(model = buildIssueCollections()) {
   else if (visible === total) issueCount.textContent = `${visible} IPO${visible === 1 ? "" : "s"}`;
   else issueCount.textContent = `${visible} of ${total}`;
 
-  statTotal.textContent = String(total);
-  const liveTotal = model.all.filter((entry) => issueRegistrarInfo(entry.issue).canCheck).length;
-  statLive.textContent = lookupService === "ready" ? String(liveTotal) : lookupService === "loading" ? "…" : "—";
-  statProfiles.textContent = String(state.profiles.length);
   issueList.scrollTop = previousScroll;
 }
 
@@ -975,9 +951,22 @@ function selectIssue(id, keepFocus = false) {
   renderResults();
   if (keepFocus) {
     [...issueList.querySelectorAll(".issue-option")].find((node) => node.dataset.issueId === id)?.focus();
-  } else if (window.matchMedia("(max-width: 900px)").matches) {
-    results.closest(".panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  } else if (window.matchMedia("(max-width: 760px)").matches) {
+    results.closest(".panel")?.scrollIntoView({ behavior: "auto", block: "start" });
   }
+}
+
+function buildPanHeader() {
+  const heading = element("div", "pan-heading");
+  heading.append(element("h3", "", "PAN profiles"));
+  if (state.profiles.length) heading.append(button("+ Add PAN", "secondary small", openProfile));
+  return heading;
+}
+
+function buildCopyPan(profile) {
+  const copy = button("Copy PAN", "quiet small", () => void copyPan(profile));
+  copy.setAttribute("aria-label", `Copy PAN for ${profile.label}`);
+  return copy;
 }
 
 function renderCalendarIssue(issue) {
@@ -987,23 +976,26 @@ function renderCalendarIssue(issue) {
   const head = element("div", "issue-head");
   const title = element("div", "issue-title");
   const kicker = element("div", "issue-kicker");
-  kicker.append(element("span", `phase ${phase.tone}`, phase.label));
-  if (phase.detail) kicker.append(element("span", "phase-detail", phase.detail));
+  kicker.append(element("span", `phase ${lookup.canCheck ? "ready" : phase.tone}`, lookup.canCheck ? "Ready to check" : phase.label));
+  if (!lookup.canCheck && phase.detail) kicker.append(element("span", "phase-detail", phase.detail));
   title.append(kicker);
   title.append(element("h3", "issue-name", issue.name));
   const meta = [
-    issue.exchanges ? `${issue.exchanges} mainboard` : "",
-    issue.symbol ? `Symbol ${issue.symbol}` : "",
-    issue.industry,
+    issue.symbol,
+    issue.exchanges,
+    lookup.definition?.name,
   ].filter(Boolean).join(" · ");
   if (meta) title.append(element("p", "issue-meta-line", meta));
   head.append(title);
   card.append(head);
-  if (issue.about) card.append(element("p", "issue-about", issue.about));
+  const details = element("details", "issue-disclosure");
+  const detailBody = element("div", "detail-body");
+  details.append(element("summary", "", "IPO details"), detailBody);
+  if (issue.about) detailBody.append(element("p", "issue-about", issue.about));
   const facts = buildFactsNode(issue);
-  if (facts) card.append(facts);
+  if (facts) detailBody.append(facts);
   const dates = buildDatesNode(issue);
-  if (dates) card.append(dates);
+  if (dates) detailBody.append(dates);
   const issueMeta = element("div", "issue-meta");
   const regLabel = element("label", "registrar-pick");
   regLabel.append(element("span", "field-label", "Registrar"));
@@ -1011,15 +1003,14 @@ function renderCalendarIssue(issue) {
   issueMeta.append(regLabel);
   const links = buildSourceLinks(issue);
   if (links) issueMeta.append(links);
-  card.append(issueMeta);
-  card.append(element("p", "hint registrar-summary", registrarSummary(lookup)));
+  if (lookup.definition?.portal) issueMeta.append(externalLink("Registrar site ↗", lookup.definition.portal));
+  detailBody.append(issueMeta);
 
-  results.replaceChildren(card);
+  results.replaceChildren(card, buildPanHeader());
   if (!state.profiles.length) {
-    results.append(emptyState("No PAN profiles yet", "Add the PANs you want to check. They stay in this browser.", button("+ Add PAN", "secondary", openProfile)));
-    const panel = buildLookupPanel(issue, lookup);
-    results.append(panel.panel);
-    panel.update();
+    results.append(emptyState("", "Add a PAN to check your application.", button("Add PAN", "primary", openProfile)));
+    if (!lookup.canCheck) results.append(buildLookupPanel(issue, lookup).panel);
+    results.append(details);
     return;
   }
 
@@ -1030,35 +1021,34 @@ function renderCalendarIssue(issue) {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = selectedProfiles.has(profile.id);
-    checkbox.disabled = runningIssue === issue.id;
+    checkbox.disabled = !lookup.canCheck || runningIssue === issue.id;
     checkbox.addEventListener("change", () => {
       if (checkbox.checked) selectedProfiles.add(profile.id);
       else selectedProfiles.delete(profile.id);
       updateLookup();
     });
-    const choice = element("label", "profile-choice");
-    choice.append(checkbox, identity(profile));
+    const choice = element(lookup.canCheck ? "label" : "div", lookup.canCheck ? "profile-choice" : "");
+    if (lookup.canCheck) choice.append(checkbox);
+    choice.append(identity(profile));
     const live = liveResults.get(issue.id)?.get(profile.id);
     const saved = issueRecordedResults(issue)[profile.id];
     const shown = live ?? saved;
     const resultBox = element("div", "row-result");
-    resultBox.append(element("span", `status ${resultTone(shown?.status)}`, resultText(shown, lookup)));
-    if (live && live.status !== "checking") resultBox.append(element("span", "result-source", "live"));
-    else if (!live && saved) resultBox.append(element("span", "result-source", "saved"));
-    const actions = element("div", "row-actions");
-    const copy = button("Copy PAN", "secondary small", () => void copyPan(profile));
-    copy.setAttribute("aria-label", `Copy PAN for ${profile.label}`);
-    const record = button(saved ? "Edit result" : "Record result", "secondary small", () => openResult(issue, profile));
-    record.setAttribute("aria-label", `${saved ? "Edit" : "Record"} result for ${profile.label}`);
-    actions.append(copy, record);
-    resultBox.append(actions);
+    if (shown) {
+      const label = !live && saved ? `${resultText(shown, lookup)} · Saved` : resultText(shown, lookup);
+      resultBox.append(element("span", `status ${resultTone(shown.status)}`, label));
+      if (saved && live && !confirmedStatuses.has(live.status) && live.status !== "checking") {
+        resultBox.append(element("span", "result-source", `Last saved: ${resultText(saved, lookup)}`));
+      }
+    }
+    if (!lookup.canCheck || live?.status === "verification_required") resultBox.append(buildCopyPan(profile));
     row.append(choice, resultBox);
     list.append(row);
   }
   results.append(list);
   const panel = buildLookupPanel(issue, lookup);
   updateLookup = panel.update;
-  results.append(panel.panel);
+  results.append(panel.panel, details);
   updateLookup();
 }
 
@@ -1078,11 +1068,11 @@ function renderManualIssue(issue) {
   if (definition?.portal) actions.append(externalLink(`Open ${definition.name} portal ↗`, definition.portal, "link-button"));
   actions.append(button("Remove IPO", "quiet", () => openRemove("issue", issue)));
   card.append(actions);
-  card.append(element("p", "hint", "Check each PAN on the registrar's portal, then record the result for that PAN."));
-  results.replaceChildren(card);
+  card.append(element("p", "hint", "Check allotment on the registrar’s site."));
+  results.replaceChildren(card, buildPanHeader());
 
   if (!state.profiles.length) {
-    results.append(emptyState("No PAN profiles yet", "Add a PAN profile to record results for this IPO.", button("+ Add PAN", "secondary", openProfile)));
+    results.append(emptyState("No PAN profiles yet", "Add a PAN if you want to copy it to the registrar’s site.", button("+ Add PAN", "secondary", openProfile)));
     return;
   }
   const list = element("ul", "result-list");
@@ -1092,13 +1082,7 @@ function renderManualIssue(issue) {
     const resultBox = element("div", "row-result");
     resultBox.append(element("span", `status ${resultTone(saved?.status)}`, resultText(saved)));
     if (saved) resultBox.append(element("span", "result-source", "saved"));
-    const rowActions = element("div", "row-actions");
-    const copy = button("Copy PAN", "secondary small", () => void copyPan(profile));
-    copy.setAttribute("aria-label", `Copy PAN for ${profile.label}`);
-    const record = button(saved ? "Edit result" : "Record result", "secondary small", () => openResult(issue, profile));
-    record.setAttribute("aria-label", `${saved ? "Edit" : "Record"} result for ${profile.label}`);
-    rowActions.append(copy, record);
-    resultBox.append(rowActions);
+    resultBox.append(buildCopyPan(profile));
     row.append(identity(profile), resultBox);
     list.append(row);
   }
@@ -1110,11 +1094,19 @@ function renderResults() {
   renderIssueList(model);
   const selected = model.selected;
   if (!selected) {
-    results.replaceChildren(emptyState("No IPOs to display", "Current and recently closed mainboard IPOs appear here when the calendar loads. You can also add an IPO manually."));
+    if (calendarFailed) {
+      results.replaceChildren(emptyState("IPO list unavailable", "Try refreshing the calendar.", button("Refresh calendar", "secondary", () => void loadCalendar(true))));
+    } else {
+      results.replaceChildren(emptyState("Choose an IPO to get started", "Select a company to check its allotment."));
+    }
+    delete results.dataset.issueId;
     return;
   }
+  const keepDetailsOpen = results.dataset.issueId === selected.issue.id && results.querySelector(".issue-disclosure")?.open;
+  results.dataset.issueId = selected.issue.id;
   if (selected.issue.id.startsWith("calendar:")) renderCalendarIssue(selected.issue);
   else renderManualIssue(selected.issue);
+  if (keepDetailsOpen) results.querySelector(".issue-disclosure").open = true;
 }
 
 function render() {
@@ -1144,6 +1136,7 @@ profileForm.addEventListener("submit", (event) => {
     return;
   }
   const profile = { id: crypto.randomUUID(), label, pan };
+  selectedProfiles.add(profile.id);
   finishSave(event, { ...state, profiles: [...state.profiles, profile] }, "PAN profile saved.");
 });
 
@@ -1162,42 +1155,6 @@ issueForm.addEventListener("submit", (event) => {
   }
   const issue = { id: crypto.randomUUID(), name, registrar, results: {} };
   finishSave(event, { ...state, issues: [...state.issues, issue], selectedIssue: issue.id }, "IPO saved.");
-});
-
-resultForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const { issueId, profileId } = resultTarget ?? {};
-  const issue = issueId ? findIssue(issueId) : null;
-  const error = resultForm.querySelector(".form-error");
-  if (!issue || !state.profiles.some((profile) => profile.id === profileId)) {
-    error.textContent = "This IPO or PAN profile was removed.";
-    return;
-  }
-  const status = resultForm.elements.status.value;
-  if (!manualStatuses.has(status)) {
-    error.textContent = "Choose an allotment status.";
-    return;
-  }
-  const result = { status };
-  if (status === "allotted") {
-    const shares = resultForm.elements.shares.valueAsNumber;
-    if (!Number.isSafeInteger(shares) || shares < 1) {
-      error.textContent = "Enter the number of shares allotted as a whole number above 0.";
-      return;
-    }
-    result.shares = shares;
-  }
-  let next;
-  if (issue.id.startsWith("calendar:")) {
-    const current = state.calendarResults[issue.id] ?? {};
-    next = { ...state, calendarResults: { ...state.calendarResults, [issue.id]: { ...current, [profileId]: result } } };
-  } else {
-    next = {
-      ...state,
-      issues: state.issues.map((item) => item.id === issue.id ? { ...item, results: { ...item.results, [profileId]: result } } : item),
-    };
-  }
-  finishSave(event, next, "Allotment result saved.");
 });
 
 removeForm.addEventListener("submit", (event) => {
@@ -1277,8 +1234,6 @@ issueList.addEventListener("keydown", (event) => {
   options[next]?.focus();
 });
 
-resultForm.elements.status.addEventListener("change", updateSharesField);
-document.querySelector("#add-profile").addEventListener("click", openProfile);
 document.querySelector("#add-issue").addEventListener("click", openIssue);
 retryCalendar.addEventListener("click", () => void loadCalendar(true));
 refreshRegistrars.addEventListener("click", () => void loadLookupService(true));
