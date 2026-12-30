@@ -85,7 +85,9 @@ a { color: var(--green); text-underline-offset: 3px; }
 .issue-name { font-size: clamp(1.35rem, 3vw, 2rem); font-weight: 750; letter-spacing: -.035em; line-height: 1.12; overflow-wrap: anywhere; }
 .issue-meta-line { color: var(--muted); font-size: .81rem; }
 
-.pan-heading { padding: 14px var(--inset) 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pan-heading { padding: 14px var(--inset) 10px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.pan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; }
+.select-all-pans { display: flex; align-items: center; gap: 6px; min-height: 36px; font-size: .76rem; cursor: pointer; }
 .result-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px var(--inset); min-height: 56px; }
 .result-row + .result-row { border-top: 1px solid var(--line); }
 .result-list { margin-bottom: 8px; }
@@ -93,7 +95,7 @@ a { color: var(--green); text-underline-offset: 3px; }
 .identity strong { font-size: .88rem; overflow-wrap: anywhere; }
 .identity code { color: var(--muted); font-family: var(--mono); font-size: .76rem; font-weight: 400; letter-spacing: .025em; }
 .profile-choice { display: flex; align-items: center; min-width: 0; gap: 10px; min-height: 42px; cursor: pointer; color: var(--ink); }
-.profile-choice input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--green); cursor: pointer; }
+.profile-choice input, .select-all-pans input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--green); cursor: pointer; }
 .row-result, .row-actions, .lookup-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
 .row-result, .row-actions { justify-content: flex-end; min-width: 0; }
 .result-source { color: var(--muted); font-size: .7rem; }

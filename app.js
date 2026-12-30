@@ -956,10 +956,19 @@ function selectIssue(id, keepFocus = false) {
   }
 }
 
-function buildPanHeader() {
+function buildPanHeader(selectAll) {
   const heading = element("div", "pan-heading");
   heading.append(element("h3", "", "PAN profiles"));
-  if (state.profiles.length) heading.append(button("+ Add PAN", "secondary small", openProfile));
+  if (state.profiles.length) {
+    const actions = element("div", "pan-actions");
+    if (selectAll) {
+      const label = element("label", "select-all-pans");
+      label.append(selectAll, element("span", "", "Select all PANs"));
+      actions.append(label);
+    }
+    actions.append(button("+ Add PAN", "secondary small", openProfile));
+    heading.append(actions);
+  }
   return heading;
 }
 
@@ -1006,7 +1015,12 @@ function renderCalendarIssue(issue) {
   if (lookup.definition?.portal) issueMeta.append(externalLink("Registrar site ↗", lookup.definition.portal));
   detailBody.append(issueMeta);
 
-  results.replaceChildren(card, buildPanHeader());
+  const selectAll = lookup.canCheck && state.profiles.length > 1 ? document.createElement("input") : null;
+  if (selectAll) {
+    selectAll.type = "checkbox";
+    selectAll.disabled = runningIssue === issue.id;
+  }
+  results.replaceChildren(card, buildPanHeader(selectAll));
   if (!state.profiles.length) {
     results.append(emptyState("", "Add a PAN to check your application.", button("Add PAN", "primary", openProfile)));
     if (!lookup.canCheck) results.append(buildLookupPanel(issue, lookup).panel);
@@ -1014,21 +1028,43 @@ function renderCalendarIssue(issue) {
     return;
   }
 
-  let updateLookup = () => {};
+  const panel = buildLookupPanel(issue, lookup);
+  const profileCheckboxes = new Map();
+  function updateSelection() {
+    let count = 0;
+    for (const [id, checkbox] of profileCheckboxes) {
+      checkbox.checked = selectedProfiles.has(id);
+      if (checkbox.checked) count += 1;
+    }
+    if (selectAll) {
+      selectAll.checked = count === profileCheckboxes.size;
+      selectAll.indeterminate = count > 0 && !selectAll.checked;
+    }
+    panel.update();
+  }
+  selectAll?.addEventListener("change", () => {
+    for (const id of profileCheckboxes.keys()) {
+      if (selectAll.checked) selectedProfiles.add(id);
+      else selectedProfiles.delete(id);
+    }
+    updateSelection();
+  });
   const list = element("ul", "result-list");
   for (const profile of state.profiles) {
     const row = element("li", "result-row");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.checked = selectedProfiles.has(profile.id);
     checkbox.disabled = !lookup.canCheck || runningIssue === issue.id;
     checkbox.addEventListener("change", () => {
       if (checkbox.checked) selectedProfiles.add(profile.id);
       else selectedProfiles.delete(profile.id);
-      updateLookup();
+      updateSelection();
     });
     const choice = element(lookup.canCheck ? "label" : "div", lookup.canCheck ? "profile-choice" : "");
-    if (lookup.canCheck) choice.append(checkbox);
+    if (lookup.canCheck) {
+      profileCheckboxes.set(profile.id, checkbox);
+      choice.append(checkbox);
+    }
     choice.append(identity(profile));
     const live = liveResults.get(issue.id)?.get(profile.id);
     const saved = issueRecordedResults(issue)[profile.id];
@@ -1045,11 +1081,8 @@ function renderCalendarIssue(issue) {
     row.append(choice, resultBox);
     list.append(row);
   }
-  results.append(list);
-  const panel = buildLookupPanel(issue, lookup);
-  updateLookup = panel.update;
-  results.append(panel.panel, details);
-  updateLookup();
+  results.append(list, panel.panel, details);
+  updateSelection();
 }
 
 function renderManualIssue(issue) {
